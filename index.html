@@ -46,6 +46,7 @@ li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;
 li .n{font:800 15px Archivo,system-ui,sans-serif;color:var(--mute);min-width:2ch;text-align:right}
 li .t{overflow-wrap:anywhere;font-size:15px}
 li .h{display:block;color:var(--mute);font-size:13px}
+li .s{display:block;font-size:13px;font-weight:600}li .s.erro{color:var(--warn)}
 li button{min-height:44px;min-width:44px;padding:0;justify-content:center;border:0;background:none;color:var(--mute);font-size:22px}
 .empty{color:var(--mute);border:1px dashed var(--line);border-radius:12px;padding:18px;text-align:center}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px max(16px,calc(50vw - 304px)) calc(12px + env(safe-area-inset-bottom))}
@@ -68,7 +69,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
 <body>
 <main>
 <h1>QR em lote</h1>
-<p class="sub">Leia vários códigos e mande tudo pro MacroDroid de uma vez.</p>
+<p class="sub">Leia os códigos e mande pro MacroDroid, um a um ou em lote.</p>
 
 <div class="viewer" id="viewer">
   <video id="video" playsinline muted hidden></video>
@@ -99,6 +100,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
   <label>Identificador <input id="ident" value="qr" autocomplete="off"></label>
   <button type="button" id="testar">Testar</button>
 </div>
+<label class="chk" id="autoBox"><input type="checkbox" id="auto" checked> Enviar assim que ler</label>
 <p class="note" id="urlLocal"></p>
 </details>
 <details class="help">
@@ -122,6 +124,9 @@ const $=id=>document.getElementById(id);
 const KEY='qr-lote-v1';
 let items=[];
 try{items=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){items=[]}
+// Um envio interrompido no meio volta para a fila.
+items.forEach(i=>{if(i.s==='enviando')i.s='fila'});
+let ocupado=false;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -138,24 +143,28 @@ function nota(v){
   const doc=c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
   return (mod==='65'?'NFC-e':mod==='55'?'NF-e':'Nota')+' '+(UF[+k.slice(0,2)]||'')+' · '+MES[+k.slice(4,6)-1]+'/'+k.slice(2,4)+' · CNPJ '+doc+' · nº '+(+k.slice(25,34))+' (série '+(+k.slice(22,25))+')';
 }
-function exportText(){
-  const n=items.length,out=['Lote de '+n+(n===1?' leitura':' leituras'),''];
-  items.forEach((i,k)=>{
+function exportText(lista=items){
+  const n=lista.length,out=['Lote de '+n+(n===1?' leitura':' leituras'),''];
+  lista.forEach((i,k)=>{
     const v=i.v.replace(/\r?\n/g,' '),d=nota(v);
     out.push((k+1)+'. '+hhmmss(new Date(i.t))+(d?' — '+d:''),'   '+v,'');
   });
   return out.join('\n').trimEnd();
 }
+const STATUS={fila:'Na fila',enviando:'Enviando…',ok:'Entregue ao MacroDroid',erro:'Não conectou. Tenta de novo sozinho'};
 function render(){
   $('count').textContent=items.length;
-  $('list').innerHTML=items.length?items.map((i,k)=>'<li><span class="n">'+(k+1)+'</span><span class="t">'+esc(i.v)+'<span class="h">'+hhmmss(new Date(i.t))+(nota(i.v)?' · '+esc(nota(i.v)):'')+'</span></span><button data-k="'+k+'" aria-label="Remover">×</button></li>').join(''):'<li class="empty" style="display:block">Nenhuma leitura ainda.</li>';
-  $('preview').textContent=items.length?'<data e hora> ; '+exportText():'(vazio)';
-  $('send').disabled=!items.length;
+  $('list').innerHTML=items.length?items.map((i,k)=>'<li><span class="n">'+(k+1)+'</span><span class="t">'+esc(i.v)+'<span class="h">'+hhmmss(new Date(i.t))+(nota(i.v)?' · '+esc(nota(i.v)):'')+'</span>'+(STATUS[i.s]?'<span class="s '+i.s+'">'+STATUS[i.s]+'</span>':'')+'</span><button data-k="'+k+'" aria-label="Remover">×</button></li>').join(''):'<li class="empty" style="display:block">Nenhuma leitura ainda.</li>';
+  $('preview').textContent=items.length?exportText():'(vazio)';
+  rotuloEnviar();
 }
+const idDe=v=>(/(?:^|\D)(\d{44})(?!\d)/.exec(v)||[,v])[1];
 function add(v,silent){
   v=String(v||'').trim();if(!v)return false;
-  if($('dedup').checked&&items.some(i=>i.v===v)){if(!silent)toast('Já estava na lista');return false}
-  items.push({v,t:Date.now()});save();render();
+  if($('dedup').checked&&items.some(i=>idDe(i.v)===idDe(v))){if(!silent)toast('Já estava na lista');return false}
+  const auto=autoLigado();
+  items.push(auto?{v,t:Date.now(),s:'fila'}:{v,t:Date.now()});save();render();
+  if(auto)rodarFila();
   $('viewer').classList.remove('flash');void $('viewer').offsetWidth;$('viewer').classList.add('flash');
   try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
   return true;
@@ -168,21 +177,38 @@ const hasBD='BarcodeDetector' in window;
 let bd=null;
 if(hasBD){try{bd=new BarcodeDetector({formats:['qr_code']})}catch(e){bd=null}}
 const cv=document.createElement('canvas');const cx=cv.getContext('2d',{willReadFrequently:true});
-function drawTo(src,w,h,max){const s=Math.min(1,max/Math.max(w,h));cv.width=Math.round(w*s);cv.height=Math.round(h*s);cx.drawImage(src,0,0,cv.width,cv.height)}
-async function decode(){
-  if(bd){try{const r=await bd.detect(cv);if(r.length)return r.map(x=>x.rawValue)}catch(e){}}
-  if(window.jsQR){const d=cx.getImageData(0,0,cv.width,cv.height);const r=jsQR(d.data,d.width,d.height,{inversionAttempts:'attemptBoth'});if(r&&r.data)return[r.data]}
-  return[];
+function drawTo(src,w,h,max,x=0,y=0){const s=Math.min(1,max/Math.max(w,h));cv.width=Math.round(w*s);cv.height=Math.round(h*s);cx.drawImage(src,x,y,w,h,0,0,cv.width,cv.height)}
+async function decode(varios){
+  if(bd){try{const r=await bd.detect(cv);if(r.length)return r.map(x=>x.rawValue).filter(Boolean)}catch(e){}}
+  if(!window.jsQR)return[];
+  // O jsQR acha um por vez: cobre o que já leu e procura de novo.
+  const out=[],opt={inversionAttempts:'attemptBoth'};
+  for(let k=0;k<(varios?12:1);k++){
+    const d=cx.getImageData(0,0,cv.width,cv.height),r=jsQR(d.data,d.width,d.height,opt);
+    if(!r)break;
+    if(r.data)out.push(r.data);
+    const l=r.location,c=[l.topLeftCorner,l.topRightCorner,l.bottomRightCorner,l.bottomLeftCorner];
+    cx.fillStyle='#fff';cx.beginPath();c.forEach((p,j)=>j?cx.lineTo(p.x,p.y):cx.moveTo(p.x,p.y));cx.closePath();cx.fill();
+  }
+  return out;
 }
 async function fromFiles(files){
+  if(stream)stopLive(); // a câmera usa a mesma tela de leitura
   let found=0,added=0;
   for(const f of files){
     try{
       const bmp=await createImageBitmap(f);
-      drawTo(bmp,bmp.width,bmp.height,1600);
-      let vals=await decode();
-      if(!vals.length){drawTo(bmp,bmp.width,bmp.height,800);vals=await decode()}
-      found+=vals.length;for(const v of vals)if(add(v,true))added++;
+      // Lê a foto inteira e depois em quatro partes ampliadas, para achar QRs densos ou vários juntos.
+      const vals=new Set(),W=bmp.width,H=bmp.height;
+      const partes=[[0,0,W,H]];
+      // Duas divisões, para um QR cortado na borda de uma aparecer inteiro na outra.
+      if(Math.max(W,H)>1000)for(const f of [.5,.65]){
+        const w=Math.round(W*f),h=Math.round(H*f);
+        partes.push([0,0,w,h],[W-w,0,w,h],[0,H-h,w,h],[W-w,H-h,w,h]);
+      }
+      for(const [x,y,l,a] of partes){drawTo(bmp,l,a,1600,x,y);for(const v of await decode(true))vals.add(v)}
+      if(!vals.size){drawTo(bmp,W,H,800);for(const v of await decode(true))vals.add(v)}
+      found+=vals.size;for(const v of vals)if(add(v,true))added++;
     }catch(e){}
   }
   if(!found)toast('Nenhum QR encontrado na foto');
@@ -192,21 +218,27 @@ $('shot').addEventListener('change',e=>{fromFiles([...e.target.files]);e.target.
 $('pick').addEventListener('change',e=>{fromFiles([...e.target.files]);e.target.value=''});
 
 // ---- câmera contínua (só funciona fora do visualizador do Claude)
-let stream=null,raf=0,last='',lastT=0;
+let stream=null,raf=0,ligando=false;
+const vistos=new Map(); // código -> última vez que apareceu na câmera
 const canLive=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&window.isSecureContext;
 if(canLive)$('live').hidden=false;
 async function tick(){
   const v=$('video');
-  if(!stream)return;
+  const meu=stream;
+  if(!meu)return;
   if(v.readyState>=2){
     drawTo(v,v.videoWidth,v.videoHeight,900);
     const vals=await decode();
+    if(stream!==meu)return;
     const now=Date.now();
-    for(const x of vals){if(x===last&&now-lastT<2500)continue;last=x;lastT=now;if(add(x,true))toast('Lido: '+(x.length>40?x.slice(0,40)+'…':x))}
+    // Só vale como leitura nova se o código tiver saído da imagem.
+    for(const x of vals){const t=vistos.get(x);vistos.set(x,now);if(t&&now-t<2500)continue;if(add(x,true))toast('Lido: '+(x.length>40?x.slice(0,40)+'…':x))}
   }
   raf=setTimeout(tick,220);
 }
 async function startLive(){
+  if(stream||ligando)return;
+  ligando=true;
   try{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
     const v=$('video');v.srcObject=stream;v.hidden=false;$('aim').hidden=false;$('msg').hidden=true;await v.play();
@@ -214,13 +246,20 @@ async function startLive(){
   }catch(e){
     stream=null;$('live').hidden=true;
     $('msg').textContent='A câmera ao vivo não está liberada aqui. Use Fotografar QR.';
-  }
+  }finally{ligando=false}
 }
 function stopLive(){
   clearTimeout(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   $('video').hidden=true;$('aim').hidden=true;$('msg').hidden=false;$('live').textContent='Câmera contínua';
 }
 $('live').addEventListener('click',()=>stream?stopLive():startLive());
+// Se a câmera já foi permitida antes, abre lendo. Pausa quando o app sai da tela.
+let voltar=false;
+if(canLive&&navigator.permissions)navigator.permissions.query({name:'camera'}).then(p=>{if(p.state==='granted'&&!document.hidden)startLive()}).catch(()=>{});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){voltar=!!stream;if(stream)stopLive()}
+  else{if(voltar)startLive();rodarFila()}
+});
 
 // ---- envio
 async function copy(text){
@@ -231,21 +270,57 @@ const PKG='com.arlosoft.macrodroid';
 const cfg=(()=>{try{return JSON.parse(localStorage.getItem('qr-lote-envio')||'{}')}catch(e){return{}}})();
 const getModo=()=>(document.querySelector('input[name=modo]:checked')||{}).value||'share';
 const localURL=()=>'http://localhost:'+(($('porta').value||'8080').replace(/\D/g,'')||'8080')+'/'+encodeURIComponent(($('ident').value||'qr').trim());
+const autoLigado=()=>getModo()==='local'&&$('auto').checked;
+function rotuloEnviar(){
+  const m=getModo(),falta=items.filter(i=>i.s!=='ok').length;
+  $('send').disabled=!items.length||ocupado;
+  $('send').textContent=m==='local'?(items.length&&!falta?'Reenviar tudo':'Enviar'+(falta?' ('+falta+')':'')):m==='intent'?'Enviar (direto)':'Enviar pro MacroDroid';
+}
 function syncEnvio(){
   const m=getModo();
+  $('autoBox').hidden=m!=='local';
   $('cfgLocal').hidden=m!=='local';
   $('urlLocal').textContent=m==='local'?'Envia por POST para '+localURL():m==='intent'?'Abre a tela de compartilhar do MacroDroid sem passar pelo menu. Experimental.':'Abre o menu do Android; escolha o MacroDroid.';
-  $('send').textContent=m==='local'?'Enviar (servidor local)':m==='intent'?'Enviar (direto)':'Enviar pro MacroDroid';
-  try{localStorage.setItem('qr-lote-envio',JSON.stringify({modo:m,porta:$('porta').value,ident:$('ident').value}))}catch(e){}
+  rotuloEnviar();
+  try{localStorage.setItem('qr-lote-envio',JSON.stringify({modo:m,porta:$('porta').value,ident:$('ident').value,auto:$('auto').checked}))}catch(e){}
 }
 (document.querySelector('input[name=modo][value="'+(cfg.modo||'share')+'"]')||document.querySelector('input[name=modo]')).checked=true;
-if(cfg.porta)$('porta').value=cfg.porta;if(cfg.ident)$('ident').value=cfg.ident;
-$('envio').addEventListener('input',syncEnvio);$('envio').addEventListener('change',syncEnvio);
+if(cfg.porta)$('porta').value=cfg.porta;if(cfg.ident)$('ident').value=cfg.ident;if(cfg.auto===false)$('auto').checked=false;
+$('envio').addEventListener('input',syncEnvio);$('envio').addEventListener('change',()=>{syncEnvio();rodarFila()});
 async function viaLocal(text){
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);
   try{
-    await fetch(localURL(),{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:text});
+    // no-cors: dá para saber que o servidor atendeu, mas não ler a resposta dele.
+    await fetch(localURL(),{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:text,signal:ctl.signal});
     return true;
   }catch(e){return false}
+  finally{clearTimeout(tm)}
+}
+// O Chrome pede permissão para um site falar com o próprio celular.
+async function bloqueado(){
+  for(const name of ['loopback-network','local-network-access'])
+    try{return (await navigator.permissions.query({name})).state==='denied'}catch(e){}
+  return false;
+}
+const motivo=async()=>await bloqueado()?'O Chrome bloqueou. Libere "rede local" nas permissões do site':'Não conectou. O servidor do MacroDroid está ligado?';
+// Fila: um QR por envio, com intervalo, para a macro terminar uma nota antes da próxima.
+const INTERVALO=15000,REPETIR=30000;
+let rodando=false,proximo=0,espera=0;
+async function rodarFila(){
+  if(rodando||getModo()!=='local')return;
+  clearTimeout(espera);
+  const falta=items.some(i=>i.s==='fila'||i.s==='erro');
+  if(!falta)return;
+  const ms=proximo-Date.now();
+  if(ms>0){espera=setTimeout(rodarFila,ms);return}
+  rodando=true;
+  const it=items.find(i=>i.s==='fila')||items.find(i=>i.s==='erro');
+  it.s='enviando';render();
+  const ok=await viaLocal(exportText([it]));
+  it.s=ok?'ok':'erro';
+  if(!ok)toast(await motivo());
+  proximo=Date.now()+(ok?INTERVALO:REPETIR);
+  save();render();rodando=false;rodarFila();
 }
 function viaIntent(text){
   location.href='intent:#Intent;action=android.intent.action.SEND;type=text/plain;package='+PKG+';S.android.intent.extra.TEXT='+encodeURIComponent(text)+';end';
@@ -259,23 +334,35 @@ async function viaShare(text){
   else{$('preview').closest('details').open=true;toast('Selecione o texto abaixo e compartilhe')}
 }
 $('testar').addEventListener('click',async()=>{
-  toast(await viaLocal('teste do QR em lote '+hhmmss(new Date()))?'Pedido enviado. Veja se a macro rodou':'Não conectou. O servidor do MacroDroid está ligado?');
+  toast(await viaLocal('teste do QR em lote '+hhmmss(new Date()))?'Conectou. Se a macro avisar SEM LINK, é normal no teste':await motivo());
 });
+let rearm=0;
 $('send').addEventListener('click',async()=>{
-  if(!items.length)return;
-  const text=exportText(),m=getModo();
+  if(!items.length||ocupado)return;
+  const m=getModo();
+  if(m==='local'){
+    let alvo=items.filter(i=>i.s!=='ok'&&i.s!=='enviando');
+    if(!alvo.length){
+      if(items.some(i=>i.s==='enviando'))return;
+      if(Date.now()-rearm>3000){rearm=Date.now();toast('Tudo já foi entregue. Toque de novo para reenviar');return}
+      rearm=0;alvo=items;
+    }
+    if(alvo.some(i=>i.s==='erro'))proximo=0;
+    alvo.forEach(i=>i.s='fila');save();render();rodarFila();return;
+  }
+  const text=exportText();
   if(m==='intent'){viaIntent(text);return}
-  if(m==='local'){toast(await viaLocal(text)?'Enviado ao MacroDroid. Toque em Limpar para começar outro lote':'Não conectou. O servidor do MacroDroid está ligado?');return}
-  return viaShare(text);
+  ocupado=true;rotuloEnviar();
+  try{await viaShare(text)}finally{ocupado=false;rotuloEnviar()}
 });
 syncEnvio();
 let armed=0;
 $('clear').addEventListener('click',()=>{
   if(!items.length)return;
-  if(Date.now()-armed>3000){armed=Date.now();toast('Toque de novo em Limpar para apagar '+items.length);return}
+  if(Date.now()-armed>3000){armed=Date.now();const falta=items.filter(i=>i.s&&i.s!=='ok').length;toast('Toque de novo em Limpar para apagar '+items.length+(falta?' ('+falta+' ainda não entregue'+(falta===1?'':'s')+')':''));return}
   items=[];save();render();toast('Lista limpa');
 });
-render();
+render();rodarFila();
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 </script>
