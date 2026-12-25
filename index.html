@@ -51,6 +51,7 @@ li button{min-height:44px;min-width:44px;padding:0;justify-content:center;border
 .empty{color:var(--mute);border:1px dashed var(--line);border-radius:12px;padding:18px;text-align:center}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px max(16px,calc(50vw - 304px)) calc(12px + env(safe-area-inset-bottom))}
 .bar .row{margin:0}
+.estado{font-weight:600;text-align:center;min-height:32px;display:grid;place-items:center}.estado.erro{color:var(--warn)}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
 .help{margin-top:22px;color:var(--mute);font-size:14px}
@@ -69,7 +70,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
 <body>
 <main>
 <h1>QR em lote</h1>
-<p class="sub">Leia os códigos e mande pro MacroDroid, um a um ou em lote.</p>
+<p class="sub">Aponte para o QR. O resto vai sozinho.</p>
 
 <div class="viewer" id="viewer">
   <video id="video" playsinline muted hidden></video>
@@ -82,7 +83,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
   <label class="btn primary grow" id="shotBtn">Fotografar QR<input id="shot" type="file" accept="image/*" capture="environment"></label>
   <label class="btn grow">Da galeria<input id="pick" type="file" accept="image/*" multiple></label>
 </div>
-<label class="chk"><input type="checkbox" id="dedup" checked> Ignorar códigos repetidos</label>
+<label class="chk" id="dedupBox"><input type="checkbox" id="dedup" checked> Ignorar códigos repetidos</label>
 <form class="add" id="addForm"><input id="manual" placeholder="Ou digite um código" autocomplete="off" aria-label="Código manual"><button type="submit">Adicionar</button></form>
 
 <h2>Leituras <small id="count">0</small></h2>
@@ -100,7 +101,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
   <label>Identificador <input id="ident" value="qr" autocomplete="off"></label>
   <button type="button" id="testar">Testar</button>
 </div>
-<label class="chk" id="autoBox"><input type="checkbox" id="auto" checked> Enviar assim que ler</label>
+<label class="chk" id="autoBox"><input type="checkbox" id="auto" checked> Contínuo: envia ao ler e limpa sozinho</label>
 <p class="note" id="urlLocal"></p>
 </details>
 <details class="help">
@@ -112,7 +113,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
 </details>
 </main>
 
-<div class="bar"><div class="row">
+<div class="bar"><div class="estado" id="estado" role="status" hidden></div><div class="row" id="acoes">
   <button class="primary grow" id="send">Enviar pro MacroDroid</button>
   <button id="clear">Limpar</button>
 </div></div>
@@ -127,6 +128,7 @@ try{items=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){items=[]}
 // Um envio interrompido no meio volta para a fila.
 items.forEach(i=>{if(i.s==='enviando')i.s='fila'});
 let ocupado=false;
+const RELER=10*60000,GUARDAR=24*3600000; // reler depois de 10 min; histórico de entregues por 24 h
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -154,13 +156,22 @@ function exportText(lista=items){
 const STATUS={fila:'Na fila',enviando:'Enviando…',ok:'Entregue ao MacroDroid',erro:'Não conectou. Tenta de novo sozinho'};
 function render(){
   $('count').textContent=items.length;
-  $('list').innerHTML=items.length?items.map((i,k)=>'<li><span class="n">'+(k+1)+'</span><span class="t">'+esc(i.v)+'<span class="h">'+hhmmss(new Date(i.t))+(nota(i.v)?' · '+esc(nota(i.v)):'')+'</span>'+(STATUS[i.s]?'<span class="s '+i.s+'">'+STATUS[i.s]+'</span>':'')+'</span><button data-k="'+k+'" aria-label="Remover">×</button></li>').join(''):'<li class="empty" style="display:block">Nenhuma leitura ainda.</li>';
+  const auto=autoLigado();
+  $('list').innerHTML=items.length?(l=>auto?l.reverse():l)(items.map((i,k)=>'<li><span class="n">'+(k+1)+'</span><span class="t">'+esc(i.v)+'<span class="h">'+hhmmss(new Date(i.t))+(nota(i.v)?' · '+esc(nota(i.v)):'')+'</span>'+(STATUS[i.s]?'<span class="s '+i.s+'">'+STATUS[i.s]+'</span>':'')+'</span><button data-k="'+k+'" aria-label="Remover">×</button></li>')).join(''):'<li class="empty" style="display:block">Nenhuma leitura ainda.</li>';
   $('preview').textContent=items.length?exportText():'(vazio)';
   rotuloEnviar();
 }
 const idDe=v=>(/(?:^|\D)(\d{44})(?!\d)/.exec(v)||[,v])[1];
 function add(v,silent){
   v=String(v||'').trim();if(!v)return false;
+  if(autoLigado()){
+    const ja=items.find(i=>idDe(i.v)===idDe(v));
+    if(ja){
+      // Reler bem depois manda de novo: serve para completar uma nota que ficou só com o link.
+      if(ja.s==='ok'&&Date.now()-ja.e>RELER){ja.s='fila';ja.t=Date.now();save();render();rodarFila();return true}
+      toast(ja.s==='ok'?'Esse já foi entregue':'Esse já está na fila');return false;
+    }
+  }else
   if($('dedup').checked&&items.some(i=>idDe(i.v)===idDe(v))){if(!silent)toast('Já estava na lista');return false}
   const auto=autoLigado();
   items.push(auto?{v,t:Date.now(),s:'fila'}:{v,t:Date.now()});save();render();
@@ -236,12 +247,14 @@ async function tick(){
   }
   raf=setTimeout(tick,220);
 }
+let trava=null;
+async function telaLigada(){try{if(!trava||trava.released)trava=await navigator.wakeLock.request('screen')}catch(e){}}
 async function startLive(){
   if(stream||ligando)return;
   ligando=true;
   try{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-    const v=$('video');v.srcObject=stream;v.hidden=false;$('aim').hidden=false;$('msg').hidden=true;await v.play();
+    const v=$('video');v.srcObject=stream;v.hidden=false;$('aim').hidden=false;$('msg').hidden=true;await v.play();telaLigada();
     $('live').textContent='Parar câmera';tick();
   }catch(e){
     stream=null;$('live').hidden=true;
@@ -249,13 +262,14 @@ async function startLive(){
   }finally{ligando=false}
 }
 function stopLive(){
+  if(trava){trava.release().catch(()=>{});trava=null}
   clearTimeout(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   $('video').hidden=true;$('aim').hidden=true;$('msg').hidden=false;$('live').textContent='Câmera contínua';
 }
 $('live').addEventListener('click',()=>stream?stopLive():startLive());
-// Se a câmera já foi permitida antes, abre lendo. Pausa quando o app sai da tela.
+// Abre lendo; na primeira vez o navegador pede a permissão. Pausa quando o app sai da tela.
 let voltar=false;
-if(canLive&&navigator.permissions)navigator.permissions.query({name:'camera'}).then(p=>{if(p.state==='granted'&&!document.hidden)startLive()}).catch(()=>{});
+if(canLive&&navigator.permissions)navigator.permissions.query({name:'camera'}).then(p=>{if(!document.hidden&&(p.state==='granted'||(p.state==='prompt'&&autoLigado())))startLive()}).catch(()=>{});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){voltar=!!stream;if(stream)stopLive()}
   else{if(voltar)startLive();rodarFila()}
@@ -272,19 +286,26 @@ const getModo=()=>(document.querySelector('input[name=modo]:checked')||{}).value
 const localURL=()=>'http://localhost:'+(($('porta').value||'8080').replace(/\D/g,'')||'8080')+'/'+encodeURIComponent(($('ident').value||'qr').trim());
 const autoLigado=()=>getModo()==='local'&&$('auto').checked;
 function rotuloEnviar(){
+  estado();
   const m=getModo(),falta=items.filter(i=>i.s!=='ok').length;
   $('send').disabled=!items.length||ocupado;
   $('send').textContent=m==='local'?(items.length&&!falta?'Reenviar tudo':'Enviar'+(falta?' ('+falta+')':'')):m==='intent'?'Enviar (direto)':'Enviar pro MacroDroid';
+}
+function estado(){
+  const auto=autoLigado(),erro=items.some(i=>i.s==='erro'),n=items.filter(i=>i.s!=='ok').length;
+  $('estado').hidden=!auto;$('acoes').hidden=auto;$('dedupBox').hidden=auto;
+  $('estado').classList.toggle('erro',erro);
+  $('estado').textContent=erro?'Sem conexão com o MacroDroid. '+n+' na fila, tentando de novo':n?n+' na fila, enviando':items.length?'Tudo entregue. Pode ler o próximo':'Pronto para ler';
 }
 function syncEnvio(){
   const m=getModo();
   $('autoBox').hidden=m!=='local';
   $('cfgLocal').hidden=m!=='local';
   $('urlLocal').textContent=m==='local'?'Envia por POST para '+localURL():m==='intent'?'Abre a tela de compartilhar do MacroDroid sem passar pelo menu. Experimental.':'Abre o menu do Android; escolha o MacroDroid.';
-  rotuloEnviar();
+  render();
   try{localStorage.setItem('qr-lote-envio',JSON.stringify({modo:m,porta:$('porta').value,ident:$('ident').value,auto:$('auto').checked}))}catch(e){}
 }
-(document.querySelector('input[name=modo][value="'+(cfg.modo||'share')+'"]')||document.querySelector('input[name=modo]')).checked=true;
+(document.querySelector('input[name=modo][value="'+(cfg.modo||'local')+'"]')||document.querySelector('input[name=modo]')).checked=true;
 if(cfg.porta)$('porta').value=cfg.porta;if(cfg.ident)$('ident').value=cfg.ident;if(cfg.auto===false)$('auto').checked=false;
 $('envio').addEventListener('input',syncEnvio);$('envio').addEventListener('change',()=>{syncEnvio();rodarFila()});
 async function viaLocal(text){
@@ -309,6 +330,12 @@ let rodando=false,proximo=0,espera=0;
 async function rodarFila(){
   if(rodando||getModo()!=='local')return;
   clearTimeout(espera);
+  if(autoLigado()){
+    const n=items.length,agora=Date.now();
+    items=items.filter(i=>i.s!=='ok'||agora-(i.e||0)<GUARDAR);
+    const novas=items.filter(i=>!i.s);novas.forEach(i=>i.s='fila');
+    if(novas.length||items.length!==n){save();render()}
+  }
   const falta=items.some(i=>i.s==='fila'||i.s==='erro');
   if(!falta)return;
   const ms=proximo-Date.now();
@@ -317,7 +344,7 @@ async function rodarFila(){
   const it=items.find(i=>i.s==='fila')||items.find(i=>i.s==='erro');
   it.s='enviando';render();
   const ok=await viaLocal(exportText([it]));
-  it.s=ok?'ok':'erro';
+  it.s=ok?'ok':'erro';if(ok)it.e=Date.now();
   if(!ok)toast(await motivo());
   proximo=Date.now()+(ok?INTERVALO:REPETIR);
   save();render();rodando=false;rodarFila();
