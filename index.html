@@ -164,6 +164,8 @@ function render(){
 const idDe=v=>(/(?:^|\D)(\d{44})(?!\d)/.exec(v)||[,v])[1];
 function add(v,silent){
   v=String(v||'').trim();if(!v)return false;
+  // Link de nota com espaço ou quebra no meio: junta, senão ele chega cortado na macro.
+  if(/^https?:\/\/\S+[?&]p=\s*\d{44}/i.test(v))v=v.replace(/\s+/g,'');
   if(autoLigado()){
     const ja=items.find(i=>idDe(i.v)===idDe(v));
     if(ja){
