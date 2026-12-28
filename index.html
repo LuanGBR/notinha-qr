@@ -46,7 +46,7 @@ li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;
 li .n{font:800 15px Archivo,system-ui,sans-serif;color:var(--mute);min-width:2ch;text-align:right}
 li .t{overflow-wrap:anywhere;font-size:15px}
 li .h{display:block;color:var(--mute);font-size:13px}
-li .s{display:block;font-size:13px;font-weight:600}li .s.erro{color:var(--warn)}
+li .s{display:block;font-size:13px;font-weight:600}li .s.fila{color:var(--mute)}
 li button{min-height:44px;min-width:44px;padding:0;justify-content:center;border:0;background:none;color:var(--mute);font-size:22px}
 .empty{color:var(--mute);border:1px dashed var(--line);border-radius:12px;padding:18px;text-align:center}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px max(16px,calc(50vw - 304px)) calc(12px + env(safe-area-inset-bottom))}
@@ -59,18 +59,24 @@ li button{min-height:44px;min-width:44px;padding:0;justify-content:center;border
 .help ol{list-style:decimal;padding-left:20px;display:block}.help li{display:list-item;background:none;border:0;padding:2px 0}
 pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;overflow-x:auto;font-size:13px;white-space:pre-wrap}
 [hidden]{display:none!important}
-.opts{display:grid}
 .cfg{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0}
 .cfg label{display:grid;gap:4px;font-size:14px;color:var(--mute);flex:1 1 110px}
 .cfg input{font:16px Inter,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .note{font-size:13px;color:var(--mute);margin:4px 0 0;overflow-wrap:anywhere}
+.cfg label{flex:1 1 100%}
+.toast{z-index:9}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);max-width:min(420px,calc(100vw - 32px));padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog h2{margin:0 0 8px;display:block}dialog p{margin:0 0 8px;overflow-wrap:anywhere}
+a{color:inherit}
 </style>
 <script src="jsQR.js"></script>
+<script src="envio.js"></script>
 </head>
 <body>
 <main>
 <h1>QR em lote</h1>
-<p class="sub">Aponte para o QR. O resto vai sozinho.</p>
+<p class="sub">Aponte para o QR. Fica tudo salvo aqui.</p>
 
 <div class="viewer" id="viewer">
   <video id="video" playsinline muted hidden></video>
@@ -80,62 +86,53 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:10px;paddi
 
 <div class="row">
   <button class="primary grow" id="live" hidden>Câmera contínua</button>
-  <label class="btn primary grow" id="shotBtn">Fotografar QR<input id="shot" type="file" accept="image/*" capture="environment"></label>
+  <label class="btn grow" id="shotBtn">Fotografar QR<input id="shot" type="file" accept="image/*" capture="environment"></label>
   <label class="btn grow">Da galeria<input id="pick" type="file" accept="image/*" multiple></label>
 </div>
-<label class="chk" id="dedupBox"><input type="checkbox" id="dedup" checked> Ignorar códigos repetidos</label>
 <form class="add" id="addForm"><input id="manual" placeholder="Ou digite um código" autocomplete="off" aria-label="Código manual"><button type="submit">Adicionar</button></form>
 
-<h2>Leituras <small id="count">0</small></h2>
+<h2>Histórico <small id="count">0</small></h2>
 <ol id="list"></ol>
+<div class="row"><button class="grow" id="mais" hidden>Mostrar mais</button></div>
 
-<details class="help" id="envio" open>
-<summary>Como enviar</summary>
-<div class="opts" role="radiogroup" aria-label="Modo de envio">
-  <label class="chk"><input type="radio" name="modo" value="share"> Menu Compartilhar</label>
-  <label class="chk"><input type="radio" name="modo" value="intent"> Abrir o MacroDroid direto (intent)</label>
-  <label class="chk"><input type="radio" name="modo" value="local"> Servidor local do MacroDroid</label>
+<details class="help" id="envio">
+<summary>Enviar para uma planilha (opcional)</summary>
+<p class="note">Sem isso, o app só guarda as leituras, e você usa Exportar. <a href="https://github.com/LuanGBR/qr-lote#enviar-para-a-sua-planilha">Como criar a sua planilha</a></p>
+<form class="cfg" id="cfgForm">
+  <label>Endereço <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec"></label>
+  <label>Senha <input id="senha" type="password" autocomplete="off"></label>
+  <button class="primary grow" type="submit" id="salvarCfg">Salvar e testar</button>
+</form>
+<p class="note" id="resCfg" role="status"></p>
+<div class="row" id="cfgAcoes" hidden>
+  <button class="grow" type="button" id="reenviar">Enviar tudo de novo</button>
+  <button class="grow" type="button" id="copiarCfg">Copiar link de configuração</button>
+  <button class="grow" type="button" id="desligar">Parar de enviar</button>
 </div>
-<div class="cfg" id="cfgLocal">
-  <label>Porta <input id="porta" inputmode="numeric" value="8080"></label>
-  <label>Identificador <input id="ident" value="qr" autocomplete="off"></label>
-  <button type="button" id="testar">Testar</button>
-</div>
-<label class="chk" id="autoBox"><input type="checkbox" id="auto" checked> Contínuo: envia ao ler e limpa sozinho</label>
-<p class="note" id="urlLocal"></p>
-<p class="note"><a href="teste-sefaz.html" style="color:inherit">Testar a Sefaz sem o MacroDroid</a></p>
-</details>
-<details class="help">
-<summary>Como chega no MacroDroid</summary>
-<ol>
-<li>O lote vai como um texto só, neste formato:</li>
-</ol>
-<pre id="preview"></pre>
 </details>
 </main>
 
-<div class="bar"><div class="estado" id="estado" role="status" hidden></div><div class="row" id="acoes">
-  <button class="primary grow" id="send">Enviar pro MacroDroid</button>
-  <button id="clear">Limpar</button>
+<div class="bar"><div class="estado" id="estado" role="status"></div><div class="row">
+  <button class="grow" id="exportar">Exportar</button>
 </div></div>
 <div class="toast" id="toast" role="status"></div>
+
+<dialog id="dlg" aria-labelledby="dlgT">
+<h2 id="dlgT">Configurar o envio?</h2>
+<p>Suas leituras vão passar a ser enviadas para:</p>
+<p><b id="dlgUrl"></b></p>
+<p>Só aceite se esse destino for seu.</p>
+<div class="row"><button class="grow" id="dlgNao">Cancelar</button><button class="primary grow" id="dlgSim">Usar</button></div>
+</dialog>
 
 <script>
 {
 const $=id=>document.getElementById(id);
-const KEY='qr-lote-v1';
-let items=[];
-try{items=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){items=[]}
-// Um envio interrompido no meio volta para a fila.
-items.forEach(i=>{if(i.s==='enviando')i.s='fila'});
-let ocupado=false;
-const RELER=10*60000,GUARDAR=24*3600000; // reler depois de 10 min; histórico de entregues por 24 h
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
-const hhmmss=d=>pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+const quando=t=>{const d=new Date(t);return pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())};
 let tt;
-const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2200)};
+const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2600)};
 
 const UF={11:'RO',12:'AC',13:'AM',14:'RR',15:'PA',16:'AP',17:'TO',21:'MA',22:'PI',23:'CE',24:'RN',25:'PB',26:'PE',27:'AL',28:'SE',29:'BA',31:'MG',32:'ES',33:'RJ',35:'SP',41:'PR',42:'SC',43:'RS',50:'MS',51:'MT',52:'GO',53:'DF'};
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
@@ -146,43 +143,58 @@ function nota(v){
   const doc=c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
   return (mod==='65'?'NFC-e':mod==='55'?'NF-e':'Nota')+' '+(UF[+k.slice(0,2)]||'')+' · '+MES[+k.slice(4,6)-1]+'/'+k.slice(2,4)+' · CNPJ '+doc+' · nº '+(+k.slice(25,34))+' (série '+(+k.slice(22,25))+')';
 }
-function exportText(lista=items){
-  const n=lista.length,out=['Lote de '+n+(n===1?' leitura':' leituras'),''];
-  lista.forEach((i,k)=>{
-    const v=i.v.replace(/\r?\n/g,' '),d=nota(v);
-    out.push((k+1)+'. '+hhmmss(new Date(i.t))+(d?' — '+d:''),'   '+v,'');
-  });
-  return out.join('\n').trimEnd();
-}
-const STATUS={fila:'Na fila',enviando:'Enviando…',ok:'Entregue ao MacroDroid',erro:'Não conectou. Tenta de novo sozinho'};
+// ---- histórico
+let items=[],cfg={},quantos=50,situacao='',enviando=false;
+const plural=(n,a,b)=>n+' '+(n===1?a:b);
+const MOTIVO={
+  rede:()=>navigator.onLine===false?'Sem internet':'Sem resposta do destino',
+  servidor:()=>'O destino não conseguiu gravar',
+  endereco:()=>'O endereço não respondeu como esperado. Confira a configuração',
+  senha:()=>'Senha recusada. Confira a configuração'
+};
 function render(){
-  $('count').textContent=items.length;
-  const auto=autoLigado();
-  $('list').innerHTML=items.length?(l=>auto?l.reverse():l)(items.map((i,k)=>'<li><span class="n">'+(k+1)+'</span><span class="t">'+esc(i.v)+'<span class="h">'+hhmmss(new Date(i.t))+(nota(i.v)?' · '+esc(nota(i.v)):'')+'</span>'+(STATUS[i.s]?'<span class="s '+i.s+'">'+STATUS[i.s]+'</span>':'')+'</span><button data-k="'+k+'" aria-label="Remover">×</button></li>')).join(''):'<li class="empty" style="display:block">Nenhuma leitura ainda.</li>';
-  $('preview').textContent=items.length?exportText():'(vazio)';
-  rotuloEnviar();
+  const n=items.length,falta=items.filter(i=>i.s!=='ok').length,ligado=!!cfg.url;
+  $('count').textContent=n;
+  $('list').innerHTML=n?items.slice(-quantos).reverse().map((i,k)=>{
+    const d=nota(i.v),st=i.s==='ok'?'Gravado em '+quando(i.e):ligado?'Na fila':'Salvo no aparelho';
+    return '<li><span class="n">'+(n-k)+'</span><span class="t">'+esc(i.v)+'<span class="h">Lido em '+quando(i.t)+(d?' · '+esc(d):'')+'</span><span class="s '+(i.s==='ok'?'ok':'fila')+'">'+st+'</span></span><button data-id="'+esc(i.id)+'" aria-label="Apagar">×</button></li>';
+  }).join(''):'<li class="empty" style="display:block">Nenhuma leitura ainda.</li>';
+  $('mais').hidden=n<=quantos;
+  $('exportar').disabled=!n;$('exportar').classList.toggle('primary',!ligado);
+  $('cfgAcoes').hidden=!ligado;
+  const erro=ligado&&falta&&MOTIVO[situacao];
+  $('estado').classList.toggle('erro',!!erro);
+  $('estado').textContent=!n?'Pronto para ler':!ligado?plural(n,'leitura salva','leituras salvas')+' neste aparelho':
+    erro?erro()+'. '+plural(falta,'leitura guardada','leituras guardadas')+(situacao==='senha'?'':', tentando de novo'):
+    falta?plural(falta,'leitura na fila','leituras na fila')+(enviando?', enviando…':''):'Tudo entregue. Pode ler o próximo';
 }
-const idDe=v=>(/(?:^|\D)(\d{44})(?!\d)/.exec(v)||[,v])[1];
-function add(v,silent){
+async function atualizar(){[items,cfg]=await Promise.all([Envio.lista(),Envio.cfg()]);render()}
+async function add(v,silent){
   v=String(v||'').trim();if(!v)return false;
-  if(autoLigado()){
-    const ja=items.find(i=>idDe(i.v)===idDe(v));
-    if(ja){
-      // Reler bem depois manda de novo: serve para completar uma nota que ficou só com o link.
-      if(ja.s==='ok'&&Date.now()-ja.e>RELER){ja.s='fila';ja.t=Date.now();save();render();rodarFila();return true}
-      toast(ja.s==='ok'?'Esse já foi entregue':'Esse já está na fila');return false;
-    }
-  }else
-  if($('dedup').checked&&items.some(i=>idDe(i.v)===idDe(v))){if(!silent)toast('Já estava na lista');return false}
-  const auto=autoLigado();
-  items.push(auto?{v,t:Date.now(),s:'fila'}:{v,t:Date.now()});save();render();
-  if(auto)rodarFila();
+  // Link de nota com espaço ou quebra no meio: junta, senão ele fica cortado.
+  if(/^https?:\/\/\S+[?&]p=\s*\d{44}/i.test(v))v=v.replace(/\s+/g,'');
+  if(abrirCfg(v))return false;
+  let r;
+  try{r=await Envio.guardar(v,Date.now())}
+  catch(e){toast('NÃO FOI SALVO: o navegador não deixou gravar. Libere espaço ou saia da aba anônima');return false}
+  if(r==='repetida'){if(!silent)toast('Já está no histórico');return false}
+  await atualizar();
   $('viewer').classList.remove('flash');void $('viewer').offsetWidth;$('viewer').classList.add('flash');
   try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
+  // Pede ao navegador para não apagar o histórico quando faltar espaço.
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+  tentarJa();
   return true;
 }
-$('list').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(!b)return;items.splice(+b.dataset.k,1);save();render()});
-$('addForm').addEventListener('submit',e=>{e.preventDefault();if(add($('manual').value))$('manual').value=''});
+let apagando='',apagT=0;
+$('list').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-id]');if(!b)return;
+  const id=b.dataset.id,i=items.find(x=>x.id===id);
+  if(apagando!==id||Date.now()-apagT>3000){apagando=id;apagT=Date.now();toast(i&&i.s!=='ok'&&cfg.url?'Ainda não foi entregue! Toque de novo para apagar':'Toque de novo para apagar');return}
+  apagando='';await Envio.remover(id);atualizar();
+});
+$('mais').addEventListener('click',()=>{quantos+=200;render()});
+$('addForm').addEventListener('submit',async e=>{e.preventDefault();if(await add($('manual').value))$('manual').value=''});
 
 // ---- decodificação
 const hasBD='BarcodeDetector' in window;
@@ -220,7 +232,7 @@ async function fromFiles(files){
       }
       for(const [x,y,l,a] of partes){drawTo(bmp,l,a,1600,x,y);for(const v of await decode(true))vals.add(v)}
       if(!vals.size){drawTo(bmp,W,H,800);for(const v of await decode(true))vals.add(v)}
-      found+=vals.size;for(const v of vals)if(add(v,true))added++;
+      found+=vals.size;for(const v of vals)if(await add(v,true))added++;
     }catch(e){}
   }
   if(!found)toast('Nenhum QR encontrado na foto');
@@ -229,7 +241,7 @@ async function fromFiles(files){
 $('shot').addEventListener('change',e=>{fromFiles([...e.target.files]);e.target.value=''});
 $('pick').addEventListener('change',e=>{fromFiles([...e.target.files]);e.target.value=''});
 
-// ---- câmera contínua (só funciona fora do visualizador do Claude)
+// ---- câmera contínua
 let stream=null,raf=0,ligando=false;
 const vistos=new Map(); // código -> última vez que apareceu na câmera
 const canLive=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&window.isSecureContext;
@@ -244,7 +256,7 @@ async function tick(){
     if(stream!==meu)return;
     const now=Date.now();
     // Só vale como leitura nova se o código tiver saído da imagem.
-    for(const x of vals){const t=vistos.get(x);vistos.set(x,now);if(t&&now-t<2500)continue;if(add(x,true))toast('Lido: '+(x.length>40?x.slice(0,40)+'…':x))}
+    for(const x of vals){const t=vistos.get(x);vistos.set(x,now);if(t&&now-t<2500)continue;if(await add(x))toast('Salvo: '+(x.length>40?x.slice(0,40)+'…':x))}
   }
   raf=setTimeout(tick,220);
 }
@@ -270,127 +282,112 @@ function stopLive(){
 $('live').addEventListener('click',()=>stream?stopLive():startLive());
 // Abre lendo; na primeira vez o navegador pede a permissão. Pausa quando o app sai da tela.
 let voltar=false;
-if(canLive&&navigator.permissions)navigator.permissions.query({name:'camera'}).then(p=>{if(!document.hidden&&(p.state==='granted'||(p.state==='prompt'&&autoLigado())))startLive()}).catch(()=>{});
+if(canLive&&navigator.permissions)navigator.permissions.query({name:'camera'}).then(p=>{if(!document.hidden&&(p.state==='granted'||p.state==='prompt'))startLive()}).catch(()=>{});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){voltar=!!stream;if(stream)stopLive()}
-  else{if(voltar)startLive();rodarFila()}
+  else{if(voltar)startLive();tentarJa()}
 });
 
-// ---- envio
-async function copy(text){
-  try{await navigator.clipboard.writeText(text);return true}catch(e){}
-  try{const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok}catch(e){return false}
+// ---- entrega: tenta até o destino confirmar, com intervalos crescentes
+const ESPERAS=[5,15,30,60,120,300];
+let falhas=0,timer=0,denovo=false;
+async function tentar(){
+  clearTimeout(timer);
+  if(enviando){denovo=true;return}
+  if(!cfg.url||!items.some(i=>i.s!=='ok')){situacao='';render();return}
+  enviando=true;denovo=false;render();
+  // Se o app fechar no meio, o Android pode terminar depois.
+  try{navigator.serviceWorker&&navigator.serviceWorker.ready.then(r=>r.sync&&r.sync.register('enviar')).catch(()=>{})}catch(e){}
+  let r;try{r=await Envio.enviar(atualizar)}catch(e){r='rede'}
+  enviando=false;await atualizar();
+  if(r==='ok'||r==='sem-config'){falhas=0;situacao='';render();if(denovo)tentar();return}
+  if(r==='ocupado'){timer=setTimeout(tentar,3000);return}
+  situacao=r;render();
+  if(r==='senha')return; // insistir não adianta: espera a configuração mudar ou o app reabrir
+  timer=setTimeout(tentar,ESPERAS[Math.min(falhas++,ESPERAS.length-1)]*1000);
 }
-const PKG='com.arlosoft.macrodroid';
-const cfg=(()=>{try{return JSON.parse(localStorage.getItem('qr-lote-envio')||'{}')}catch(e){return{}}})();
-const getModo=()=>(document.querySelector('input[name=modo]:checked')||{}).value||'share';
-const localURL=()=>'http://localhost:'+(($('porta').value||'8080').replace(/\D/g,'')||'8080')+'/'+encodeURIComponent(($('ident').value||'qr').trim());
-const autoLigado=()=>getModo()==='local'&&$('auto').checked;
-function rotuloEnviar(){
-  estado();
-  const m=getModo(),falta=items.filter(i=>i.s!=='ok').length;
-  $('send').disabled=!items.length||ocupado;
-  $('send').textContent=m==='local'?(items.length&&!falta?'Reenviar tudo':'Enviar'+(falta?' ('+falta+')':'')):m==='intent'?'Enviar (direto)':'Enviar pro MacroDroid';
+function tentarJa(){falhas=0;tentar()}
+window.addEventListener('online',tentarJa);
+if('BroadcastChannel' in window)new BroadcastChannel('qr-lote').onmessage=atualizar;
+
+// ---- exportar
+function csv(){
+  // O apóstrofo impede que um QR vire fórmula ao abrir na planilha.
+  const c=v=>'"'+String(v).replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';
+  return '\ufeff'+[['Lido em','Gravado em','Nota','Link'],...items.map(i=>[quando(i.t),i.s==='ok'?quando(i.e):'',nota(i.v)||'',i.v])].map(l=>l.map(c).join(';')).join('\r\n')+'\r\n';
 }
-function estado(){
-  const auto=autoLigado(),erro=items.some(i=>i.s==='erro'),n=items.filter(i=>i.s!=='ok').length;
-  $('estado').hidden=!auto;$('acoes').hidden=auto;$('dedupBox').hidden=auto;
-  $('estado').classList.toggle('erro',erro);
-  $('estado').textContent=erro?'Sem conexão com o MacroDroid. '+n+' na fila, tentando de novo':n?n+' na fila, enviando':items.length?'Tudo entregue. Pode ler o próximo':'Pronto para ler';
+$('exportar').addEventListener('click',async()=>{
+  const d=new Date(),nome='qr-lote-'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'.csv';
+  const f=new File([csv()],nome,{type:'text/csv'});
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){
+    try{await navigator.share({files:[f]});return}catch(e){if(e&&e.name==='AbortError')return}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=nome;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast('Arquivo baixado');
+});
+
+// ---- configuração
+function destino(u){try{const x=new URL(String(u).trim());return x.protocol==='https:'||x.hostname==='localhost'?x.href:''}catch(e){return ''}}
+async function usarCfg(url,senha){
+  $('url').value=url;$('senha').value=senha;
+  await Envio.salvarCfg({url,senha});await atualizar();
+  $('resCfg').textContent='Testando…';$('salvarCfg').disabled=true;
+  const {r}=await Envio.testar({url,senha});
+  $('salvarCfg').disabled=false;
+  $('resCfg').textContent=r==='ok'?'Conectado. As leituras vão para lá sozinhas.':MOTIVO[r]()+(r==='rede'?'. Se a internet está boa, confira o endereço e o acesso "Qualquer pessoa".':'.');
+  tentarJa();
 }
-function syncEnvio(){
-  const m=getModo();
-  $('autoBox').hidden=m!=='local';
-  $('cfgLocal').hidden=m!=='local';
-  $('urlLocal').textContent=m==='local'?'Envia por POST para '+localURL():m==='intent'?'Abre a tela de compartilhar do MacroDroid sem passar pelo menu. Experimental.':'Abre o menu do Android; escolha o MacroDroid.';
-  render();
-  try{localStorage.setItem('qr-lote-envio',JSON.stringify({modo:m,porta:$('porta').value,ident:$('ident').value,auto:$('auto').checked}))}catch(e){}
-}
-(document.querySelector('input[name=modo][value="'+(cfg.modo||'local')+'"]')||document.querySelector('input[name=modo]')).checked=true;
-if(cfg.porta)$('porta').value=cfg.porta;if(cfg.ident)$('ident').value=cfg.ident;if(cfg.auto===false)$('auto').checked=false;
-$('envio').addEventListener('input',syncEnvio);$('envio').addEventListener('change',()=>{syncEnvio();rodarFila()});
-async function viaLocal(text){
-  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);
+$('cfgForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const u=destino($('url').value);
+  if(!u){$('resCfg').textContent='Cole o endereço completo, começando com https://';return}
+  usarCfg(u,$('senha').value.trim());
+});
+$('desligar').addEventListener('click',async()=>{
+  await Envio.salvarCfg({});$('url').value='';$('senha').value='';$('resCfg').textContent='Envio desligado. O histórico continua aqui.';situacao='';await atualizar();
+});
+let reT=0;
+$('reenviar').addEventListener('click',async()=>{
+  if(Date.now()-reT>3000){reT=Date.now();toast('Toque de novo para reenviar todo o histórico');return}
+  reT=0;await Envio.reenviarTudo();await atualizar();tentarJa();
+});
+$('copiarCfg').addEventListener('click',async()=>{
+  const b=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({u:cfg.url,s:cfg.senha})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  try{await navigator.clipboard.writeText(location.origin+location.pathname+'#cfg='+b);$('resCfg').textContent='Copiado. O link contém a sua senha: use só nos seus aparelhos.'}
+  catch(e){toast('O navegador não deixou copiar')}
+});
+// Um link ou QR deste app com #cfg= configura o envio, sempre com confirmação.
+let proposta=null;
+function abrirCfg(v){
+  let u;try{u=new URL(v)}catch(e){return false}
+  const m=/^#cfg=([\w-]+)$/.exec(u.hash);
+  if(u.origin!==location.origin||!m)return false;
+  if($('dlg').open)return true;
   try{
-    // no-cors: dá para saber que o servidor atendeu, mas não ler a resposta dele.
-    await fetch(localURL(),{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:text,signal:ctl.signal});
-    return true;
-  }catch(e){return false}
-  finally{clearTimeout(tm)}
+    const c=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0))));
+    const url=destino(c.u);if(!url)throw 0;
+    proposta={url,senha:String(c.s||'')};$('dlgUrl').textContent=url;$('dlg').showModal();
+  }catch(e){toast('Esse link de configuração não é válido')}
+  return true;
 }
-// O Chrome pede permissão para um site falar com o próprio celular.
-async function bloqueado(){
-  for(const name of ['loopback-network','local-network-access'])
-    try{return (await navigator.permissions.query({name})).state==='denied'}catch(e){}
-  return false;
+$('dlgNao').addEventListener('click',()=>$('dlg').close());
+$('dlgSim').addEventListener('click',()=>{$('dlg').close();$('envio').open=true;if(proposta)usarCfg(proposta.url,proposta.senha);proposta=null});
+function lerHash(){const h=location.href;if(/#cfg=/.test(h)){history.replaceState(null,'',location.pathname);abrirCfg(h)}}
+window.addEventListener('hashchange',lerHash);
+
+// ---- início
+async function migrar(){
+  // Traz a lista da versão antiga. Só apaga a cópia antiga depois de gravar tudo.
+  const velho=localStorage.getItem('qr-lote-v1');if(!velho)return;
+  let l=[];try{l=JSON.parse(velho)}catch(e){}
+  for(const i of l)if(i&&i.v)await Envio.guardar(String(i.v),i.t||Date.now());
+  localStorage.removeItem('qr-lote-v1');localStorage.removeItem('qr-lote-envio');
 }
-const motivo=async()=>await bloqueado()?'O Chrome bloqueou. Libere "rede local" nas permissões do site':'Não conectou. O servidor do MacroDroid está ligado?';
-// Fila: um QR por envio, com intervalo, para a macro terminar uma nota antes da próxima.
-const INTERVALO=15000,REPETIR=30000;
-let rodando=false,proximo=0,espera=0;
-async function rodarFila(){
-  if(rodando||getModo()!=='local')return;
-  clearTimeout(espera);
-  if(autoLigado()){
-    const n=items.length,agora=Date.now();
-    items=items.filter(i=>i.s!=='ok'||agora-(i.e||0)<GUARDAR);
-    const novas=items.filter(i=>!i.s);novas.forEach(i=>i.s='fila');
-    if(novas.length||items.length!==n){save();render()}
-  }
-  const falta=items.some(i=>i.s==='fila'||i.s==='erro');
-  if(!falta)return;
-  const ms=proximo-Date.now();
-  if(ms>0){espera=setTimeout(rodarFila,ms);return}
-  rodando=true;
-  const it=items.find(i=>i.s==='fila')||items.find(i=>i.s==='erro');
-  it.s='enviando';render();
-  const ok=await viaLocal(exportText([it]));
-  it.s=ok?'ok':'erro';if(ok)it.e=Date.now();
-  if(!ok)toast(await motivo());
-  proximo=Date.now()+(ok?INTERVALO:REPETIR);
-  save();render();rodando=false;rodarFila();
-}
-function viaIntent(text){
-  location.href='intent:#Intent;action=android.intent.action.SEND;type=text/plain;package='+PKG+';S.android.intent.extra.TEXT='+encodeURIComponent(text)+';end';
-}
-async function viaShare(text){
-  if(navigator.share){
-    try{await navigator.share({text});toast('Enviado. Toque em Limpar para começar outro lote');return}
-    catch(e){if(e&&e.name==='AbortError')return}
-  }
-  if(await copy(text))toast('Copiado. Toque em Compartilhar na caixinha do Android e escolha o MacroDroid');
-  else{$('preview').closest('details').open=true;toast('Selecione o texto abaixo e compartilhe')}
-}
-$('testar').addEventListener('click',async()=>{
-  toast(await viaLocal('teste do QR em lote '+hhmmss(new Date()))?'Conectou. Se a macro avisar SEM LINK, é normal no teste':await motivo());
-});
-let rearm=0;
-$('send').addEventListener('click',async()=>{
-  if(!items.length||ocupado)return;
-  const m=getModo();
-  if(m==='local'){
-    let alvo=items.filter(i=>i.s!=='ok'&&i.s!=='enviando');
-    if(!alvo.length){
-      if(items.some(i=>i.s==='enviando'))return;
-      if(Date.now()-rearm>3000){rearm=Date.now();toast('Tudo já foi entregue. Toque de novo para reenviar');return}
-      rearm=0;alvo=items;
-    }
-    if(alvo.some(i=>i.s==='erro'))proximo=0;
-    alvo.forEach(i=>i.s='fila');save();render();rodarFila();return;
-  }
-  const text=exportText();
-  if(m==='intent'){viaIntent(text);return}
-  ocupado=true;rotuloEnviar();
-  try{await viaShare(text)}finally{ocupado=false;rotuloEnviar()}
-});
-syncEnvio();
-let armed=0;
-$('clear').addEventListener('click',()=>{
-  if(!items.length)return;
-  if(Date.now()-armed>3000){armed=Date.now();const falta=items.filter(i=>i.s&&i.s!=='ok').length;toast('Toque de novo em Limpar para apagar '+items.length+(falta?' ('+falta+' ainda não entregue'+(falta===1?'':'s')+')':''));return}
-  items=[];save();render();toast('Lista limpa');
-});
-render();rodarFila();
+(async()=>{
+  try{await migrar();await atualizar();$('url').value=cfg.url||'';$('senha').value=cfg.senha||''}
+  catch(e){$('estado').textContent='O navegador não deixa salvar leituras aqui. Saia da aba anônima.';$('estado').classList.add('erro');return}
+  lerHash();tentarJa();
+})();
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 </script>

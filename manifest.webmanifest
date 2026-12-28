@@ -1,7 +1,7 @@
 {
   "name": "QR em lote",
   "short_name": "QR lote",
-  "description": "Lê vários QR codes e envia tudo pro MacroDroid de uma vez.",
+  "description": "Lê QR codes de cupons, guarda o histórico e entrega na sua planilha.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
