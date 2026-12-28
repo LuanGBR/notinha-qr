@@ -1,4 +1,4 @@
-# QR em lote
+# Notinha QR
 
 App web que lê QR codes de cupons fiscais (ou qualquer QR) e guarda tudo no aparelho.
 
@@ -18,7 +18,7 @@ Cada pessoa usa a própria planilha. Faça uma vez, de preferência no computado
 2. Apague o que estiver lá, cole o conteúdo de [`coletor.gs`](coletor.gs) e salve.
 3. Escolha a função **instalar**, clique em **Executar** e autorize. O Google avisa que o app não foi verificado, porque o script é seu. A senha aparece no registro de execução.
 4. Em **Implantar > Nova implantação > App da Web**, use "Executar como: **Eu**" e "Quem pode acessar: **Qualquer pessoa**".
-5. No QR em lote, toque no botão de configurar, no alto à direita, cole o endereço que termina em `/exec` e a senha, e toque em **Salvar e testar**.
+5. No Notinha QR, toque no botão de configurar, no alto à direita, cole o endereço que termina em `/exec` e a senha, e toque em **Salvar e testar**.
 
 As leituras aparecem na aba **Links**, com o horário da leitura e o da gravação.
 

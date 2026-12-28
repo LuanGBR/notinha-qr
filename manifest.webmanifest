@@ -1,6 +1,6 @@
 {
-  "name": "QR em lote",
-  "short_name": "QR lote",
+  "name": "Notinha QR",
+  "short_name": "Notinha QR",
   "description": "Lê QR codes de cupons, guarda o histórico e entrega na sua planilha.",
   "start_url": "./",
   "scope": "./",

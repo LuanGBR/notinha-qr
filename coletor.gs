@@ -1,5 +1,5 @@
 /** @OnlyCurrentDoc */
-// Recebe as leituras do app QR em lote e grava na aba "Links" desta planilha.
+// Recebe as leituras do app Notinha QR e grava na aba "Links" desta planilha.
 // Passo a passo: https://github.com/LuanGBR/qr-lote#enviar-para-a-sua-planilha
 // A senha fica nas propriedades do script, nunca neste código.
 

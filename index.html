@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QR em lote</title>
+<title>Notinha QR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#141614">
 <link rel="icon" href="icon-192.png">
@@ -79,7 +79,7 @@ a{color:inherit}
 </head>
 <body>
 <main id="inicio">
-<header><h1>QR em lote</h1>
+<header><h1>Notinha QR</h1>
 <button class="ico" id="abrirCfg" aria-label="Configurar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></header>
 
 <div class="viewer" id="viewer">
@@ -344,7 +344,7 @@ function csv(){
   return '\ufeff'+[['Lido em','Gravado em','Nota','Link'],...items.map(i=>[quando(i.t),i.s==='ok'?quando(i.e):'',nota(i.v)||'',i.v])].map(l=>l.map(c).join(';')).join('\r\n')+'\r\n';
 }
 $('exportar').addEventListener('click',async()=>{
-  const d=new Date(),nome='qr-lote-'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'.csv';
+  const d=new Date(),nome='notinha-qr-'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'.csv';
   const f=new File([csv()],nome,{type:'text/csv'});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){
     try{await navigator.share({files:[f]});return}catch(e){if(e&&e.name==='AbortError')return}
