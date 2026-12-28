@@ -1,7 +1,7 @@
 // Guarda o app no celular para abrir offline e termina envios pendentes.
 // Ao publicar uma versão nova, troque o número abaixo.
 importScripts('envio.js');
-const CACHE = 'qr-lote-v9';
+const CACHE = 'qr-lote-v10';
 const SHELL = ['./', 'index.html', 'envio.js', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png'];
 
 self.addEventListener('install', e => {
