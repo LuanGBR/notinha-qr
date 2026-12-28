@@ -1,6 +1,6 @@
 // Guarda o app no celular para abrir offline.
 // Ao publicar uma versão nova, troque o número abaixo.
-const CACHE = 'qr-lote-v5';
+const CACHE = 'qr-lote-v7';
 const SHELL = ['./', 'index.html', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png'];
 
 self.addEventListener('install', e => {
@@ -15,6 +15,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  if (new URL(req.url).hostname.endsWith('.gov.br')) return; // notas vão direto, sem cache
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(req, { ignoreSearch: true });
     const net = fetch(req).then(r => {
